@@ -103,14 +103,14 @@ class City {
         isSelected: false,
         city: 'Palembang',
         country: 'Indonesia',
-        isDefault: true,
+        isDefault: false,
         lat: -2.9761,
         lon: 104.7754),
     City(
         isSelected: false,
         city: 'Jakarta',
         country: 'Indonesia',
-        isDefault: false,
+        isDefault: true,
         lat: -6.1754,
         lon: 106.8272),
     City(
