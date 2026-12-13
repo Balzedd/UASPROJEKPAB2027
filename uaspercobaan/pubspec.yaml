@@ -1,0 +1,32 @@
+name: projekuas_skycast
+description: SkyCast, aplikasi informasi cuaca real-time berbasis Flutter dan OpenWeatherMap API.
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+
+
+  cupertino_icons: ^1.0.2
+
+  http: ^1.6.0
+  intl: ^0.17.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^1.0.0
+
+flutter:
+
+  uses-material-design: true
+
+  assets:
+     - assets/
+
