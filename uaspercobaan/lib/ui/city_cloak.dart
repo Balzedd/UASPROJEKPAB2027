@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 /// Jam real time (diperbarui tiap detik) menurut zona waktu kota.
+///
+/// Hanya widget ini yang digambar ulang setiap detik, sehingga halaman
+/// beranda tidak ikut dimuat ulang.
 class CityClock extends StatefulWidget {
   /// Selisih zona waktu kota dari UTC dalam detik (dari OpenWeatherMap).
   /// Jika null, yang ditampilkan adalah jam perangkat.
@@ -82,7 +85,10 @@ class _CityClockState extends State<CityClock> {
         const SizedBox(height: 2),
         Text(
           _offsetLabel,
-          style: const TextStyle(color: Colors.white70, fontSize: 12),
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+          ),
         ),
       ],
     );

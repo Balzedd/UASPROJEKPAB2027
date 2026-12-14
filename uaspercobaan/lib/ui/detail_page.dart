@@ -1,7 +1,8 @@
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:projekuas_skycast/models/weather_theme.dart';
+import 'package:projekuas_skycast/ui/animations.dart';
+import 'package:projekuas_skycast/ui/weather_effect.dart';
 
 class DetailPage extends StatefulWidget {
   final List<Map<String, dynamic>> forecastList;
@@ -110,7 +111,10 @@ class _DetailPageState extends State<DetailPage> {
 
                   final selected = index == selectedIndex;
 
-                  return GestureDetector(
+                  return FadeSlideIn(
+                    index: index,
+                    offset: const Offset(0.3, 0),
+                    child: Pressable(
                     onTap: () {
                       setState(() {
                         selectedIndex = index;
@@ -157,6 +161,7 @@ class _DetailPageState extends State<DetailPage> {
                         ],
                       ),
                     ),
+                  )
                   );
                 },
               ),
@@ -165,9 +170,13 @@ class _DetailPageState extends State<DetailPage> {
             const SizedBox(height: 30),
 
             // Kartu cuaca utama
-            Container(
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 400),
+              child: Container(
+              key: ValueKey<int>(selectedIndex),
               width: double.infinity,
               padding: const EdgeInsets.all(22),
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: weatherGradient(weather['icon'].toString()),
@@ -184,7 +193,21 @@ class _DetailPageState extends State<DetailPage> {
                 ],
               ),
 
-              child: Column(
+              child: Stack(
+                fit: StackFit.passthrough,
+                clipBehavior: Clip.none,
+                children: [
+                  // Efek cuaca (hujan, petir, salju, dan lainnya)
+                  // menutupi seluruh kartu sampai ke tepinya
+                  Positioned(
+                    left: -22,
+                    top: -22,
+                    right: -22,
+                    bottom: -22,
+                    child: WeatherEffect(icon: weather['icon'].toString()),
+                  ),
+
+                  Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -201,18 +224,23 @@ class _DetailPageState extends State<DetailPage> {
                         ),
                       ),
 
-                      weatherIcon(weather['icon'], size: 100),
+                      Floating(child: weatherIcon(weather['icon'], size: 100)),
                     ],
                   ),
 
-                  Text(
-                    '${(weather['temp'] as num).round()}°C',
-                    style: const TextStyle(
+                  CountUp(
+                      value: (weather['temp'] as num).toDouble(),
+                      builder: (context, current) {
+                        return Text(
+                          '${current.round()}°C',
+                          style: const TextStyle(
                       color: Colors.white,
                       fontSize: 65,
                       fontWeight: FontWeight.bold,
                     ),
-                  ),
+                        );
+                      },
+                    ),
 
                   const SizedBox(height: 5),
 
@@ -225,6 +253,9 @@ class _DetailPageState extends State<DetailPage> {
                   ),
                 ],
               ),
+                ],
+              ),
+            )
             ),
 
             const SizedBox(height: 28),
@@ -240,7 +271,9 @@ class _DetailPageState extends State<DetailPage> {
 
             const SizedBox(height: 15),
 
-            Row(
+            FadeSlideIn(
+              index: 5,
+              child: Row(
               children: [
                 metricCard(
                   Icons.air,
@@ -256,11 +289,14 @@ class _DetailPageState extends State<DetailPage> {
                   '${weather['humidity']}%',
                 ),
               ],
+            )
             ),
 
             const SizedBox(height: 12),
 
-            Row(
+            FadeSlideIn(
+              index: 6,
+              child: Row(
               children: [
                 metricCard(
                   Icons.thermostat,
@@ -276,6 +312,7 @@ class _DetailPageState extends State<DetailPage> {
                   '${(weather['temp_min'] as num).round()}°C',
                 ),
               ],
+            )
             ),
 
             const SizedBox(height: 30),
@@ -295,14 +332,17 @@ class _DetailPageState extends State<DetailPage> {
               final item = widget.forecastList[index];
               final itemDate = DateTime.parse(item['date']);
 
-              return GestureDetector(
+              return FadeSlideIn(
+                index: index + 3,
+                child: Pressable(
                 onTap: () {
                   setState(() {
                     selectedIndex = index;
                   });
                 },
 
-                child: Container(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -338,6 +378,7 @@ class _DetailPageState extends State<DetailPage> {
                     ],
                   ),
                 ),
+              )
               );
             }),
           ],

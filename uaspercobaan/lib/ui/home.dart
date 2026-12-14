@@ -1,10 +1,10 @@
-
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:projekuas_skycast/models/city.dart';
 import 'package:projekuas_skycast/models/weather_theme.dart';
+import 'package:projekuas_skycast/ui/animations.dart';
 import 'package:projekuas_skycast/ui/city_cloak.dart';
 import 'package:projekuas_skycast/ui/city_search.dart';
 import 'package:projekuas_skycast/ui/detail_page.dart';
@@ -233,7 +233,7 @@ class _HomeState extends State<Home> {
     } else {
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (context) => const Welcome()),
+        appRoute(const Welcome()),
       );
     }
   }
@@ -291,10 +291,14 @@ class _HomeState extends State<Home> {
     String title,
     String value,
     String unit,
-    IconData icon,
-  ) {
+    IconData icon, {
+    int index = 0,
+  }) {
     return Expanded(
-      child: Container(
+      child: FadeSlideIn(
+        index: index + 4,
+        offset: const Offset(0, 0.3),
+        child: Container(
         padding: const EdgeInsets.symmetric(
           vertical: 18,
           horizontal: 8,
@@ -333,17 +337,23 @@ class _HomeState extends State<Home> {
             const SizedBox(height: 7),
 
             FittedBox(
-              child: Text(
-                '$value$unit',
-                style: const TextStyle(
+              child: CountUp(
+                    value: double.tryParse(value) ?? 0,
+                    builder: (context, current) {
+                      return Text(
+                        '${current.round()}$unit',
+                        style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
                   color: Color(0xff263B59),
                 ),
-              ),
+                      );
+                    },
+                  ),
             ),
           ],
         ),
+      )
       ),
     );
   }
@@ -354,22 +364,23 @@ class _HomeState extends State<Home> {
 
     String day = DateFormat('EEE').format(date);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => DetailPage(
-              forecastList: forecastList,
-              selectedId: index,
-              location: location,
+    return FadeSlideIn(
+      index: index + 5,
+      offset: const Offset(0.35, 0),
+      child: Pressable(
+        onTap: () {
+          Navigator.push(
+            context,
+            riseRoute(
+              DetailPage(
+                forecastList: forecastList,
+                selectedId: index,
+                location: location,
+              ),
             ),
-          ),
-        );
-      },
-
-      child: Container(
+          );
+        },
+        child: Container(
         width: 90,
         margin: const EdgeInsets.only(right: 12),
         padding: const EdgeInsets.symmetric(vertical: 15),
@@ -411,6 +422,7 @@ class _HomeState extends State<Home> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -510,8 +522,11 @@ class _HomeState extends State<Home> {
       ),
 
       // Tampilan loading, error, dan cuaca
-      body: loading
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        child: loading
           ? const Center(
+              key: ValueKey('loading'),
               child: CircularProgressIndicator(
                 color: Color(0xff6595E8),
               ),
@@ -519,6 +534,7 @@ class _HomeState extends State<Home> {
 
           : errorMessage.isNotEmpty
               ? Center(
+                  key: const ValueKey('error'),
                   child: Padding(
                     padding: const EdgeInsets.all(25),
 
@@ -555,6 +571,9 @@ class _HomeState extends State<Home> {
                 )
 
               : RefreshIndicator(
+                  key: ValueKey(
+                    'content-${selectedCity.city}-${selectedCity.lat}-${selectedCity.lon}',
+                  ),
                   onRefresh: fetchWeatherData,
 
                   child: SingleChildScrollView(
@@ -572,29 +591,37 @@ class _HomeState extends State<Home> {
 
                       children: [
                         // Nama kota
-                        Text(
+                        FadeSlideIn(
+                          index: 0,
+                          child: Text(
                           location,
                           style: const TextStyle(
                             fontSize: 30,
                             fontWeight: FontWeight.bold,
                             color: Color(0xff263B59),
                           ),
+                        )
                         ),
 
                         const SizedBox(height: 5),
 
-                        Text(
+                        FadeSlideIn(
+                          index: 1,
+                          child: Text(
                           currentDate,
                           style: const TextStyle(
                             fontSize: 15,
                             color: Colors.grey,
                           ),
+                        )
                         ),
 
                         const SizedBox(height: 28),
 
                         // Kartu cuaca utama
-                        Container(
+                        FadeSlideIn(
+                          index: 3,
+                          child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(22),
                           clipBehavior: Clip.antiAlias,
@@ -674,9 +701,11 @@ class _HomeState extends State<Home> {
                                     ),
                                   ),
 
-                                  weatherIconWidget(
-                                    weatherIcon,
-                                    size: 105,
+                                  Floating(
+                                    child: weatherIconWidget(
+                                      weatherIcon,
+                                      size: 105,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -688,15 +717,20 @@ class _HomeState extends State<Home> {
                                     CrossAxisAlignment.start,
 
                                 children: [
-                                  Text(
-                                    '${temperature.round()}°',
-                                    style: const TextStyle(
+                                  CountUp(
+                                      value: temperature,
+                                      builder: (context, current) {
+                                        return Text(
+                                          '${current.round()}°',
+                                          style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 76,
                                       fontWeight: FontWeight.bold,
                                       height: 1,
                                     ),
-                                  ),
+                                        );
+                                      },
+                                    ),
 
                                   const Padding(
                                     padding: EdgeInsets.only(top: 10),
@@ -741,18 +775,22 @@ class _HomeState extends State<Home> {
                           ),
                             ],
                           ),
+                        )
                         ),
 
                         const SizedBox(height: 28),
 
                         // Weather Details
-                        const Text(
+                        FadeSlideIn(
+                          index: 4,
+                          child: const Text(
                           'Weather Details',
                           style: TextStyle(
                             fontSize: 21,
                             fontWeight: FontWeight.bold,
                             color: Color(0xff263B59),
                           ),
+                        )
                         ),
 
                         const SizedBox(height: 15),
@@ -764,6 +802,7 @@ class _HomeState extends State<Home> {
                               windSpeed.round().toString(),
                               ' km/h',
                               Icons.air,
+                              index: 0,
                             ),
 
                             metricCard(
@@ -771,6 +810,7 @@ class _HomeState extends State<Home> {
                               humidity.toString(),
                               '%',
                               Icons.water_drop_outlined,
+                              index: 1,
                             ),
 
                             metricCard(
@@ -778,6 +818,7 @@ class _HomeState extends State<Home> {
                               maxTemp.round().toString(),
                               '°C',
                               Icons.thermostat,
+                              index: 2,
                             ),
                           ],
                         ),
@@ -785,7 +826,9 @@ class _HomeState extends State<Home> {
                         const SizedBox(height: 30),
 
                         // Forecast
-                        Row(
+                        FadeSlideIn(
+                          index: 7,
+                          child: Row(
                           mainAxisAlignment:
                               MainAxisAlignment.spaceBetween,
 
@@ -808,6 +851,7 @@ class _HomeState extends State<Home> {
                               ),
                             ),
                           ],
+                        )
                         ),
 
                         const SizedBox(height: 15),
@@ -848,7 +892,8 @@ class _HomeState extends State<Home> {
                       ],
                     ),
                   ),
-                ),
+                )
+      ),
     );
   }
 }
