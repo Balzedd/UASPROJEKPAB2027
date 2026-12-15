@@ -1,16 +1,20 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:projekuas_skycast/models/city.dart';
+import 'package:projekuas_skycast/models/weather_data.dart';
 import 'package:projekuas_skycast/models/weather_theme.dart';
 import 'package:projekuas_skycast/ui/animations.dart';
-import 'package:projekuas_skycast/ui/city_cloak.dart';
+import 'package:projekuas_skycast/ui/cities_page.dart';
+import 'package:projekuas_skycast/ui/city_clock.dart';
 import 'package:projekuas_skycast/ui/city_search.dart';
-import 'package:projekuas_skycast/ui/detail_page.dart';
 import 'package:projekuas_skycast/ui/weather_effect.dart';
-import 'package:projekuas_skycast/ui/welcome.dart';
+import 'package:projekuas_skycast/ui/weather_icon.dart';
 import 'package:projekuas_skycast/weather_service.dart';
+
+double _clamp01(double value) => math.max(0.0, math.min(1.0, value));
 
 class Home extends StatefulWidget {
   const Home({Key? key}) : super(key: key);
@@ -22,195 +26,66 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   final WeatherService _service = WeatherService();
 
+  // Seberapa jauh panel bawah ditarik ke atas: 0 (tertutup) sampai 1 (penuh)
+  final ValueNotifier<double> _sheetProgress = ValueNotifier<double>(0);
+
   City selectedCity = City.defaultCity;
-
-  // Nama kota yang sedang ditampilkan
-  String get location => selectedCity.city;
-
-  String currentDate = '';
-  String description = '';
-  String weatherIcon = '01d';
-
-  double temperature = 0;
-  double maxTemp = 0;
-  double windSpeed = 0;
-  int humidity = 0;
+  WeatherData? data;
 
   bool loading = true;
-
-  // Selisih zona waktu kota dari UTC (detik), untuk jam dan tanggal setempat
-  int? timezoneOffset;
   String errorMessage = '';
 
-  List<City> cities = [City.defaultCity];
-  List<Map<String, dynamic>> forecastList = [];
+  // 0 = prakiraan per jam, 1 = prakiraan mingguan
+  int tab = 0;
+  int selectedHourly = 0;
+  int selectedDaily = 0;
 
-  // Mengubah data menjadi double dengan aman
-  double toDouble(dynamic value) {
-    if (value is num) {
-      return value.toDouble();
-    }
-    return 0.0;
-  }
-
-  // Mengubah data menjadi int dengan aman
-  int toInt(dynamic value) {
-    if (value is num) {
-      return value.toInt();
-    }
-    return 0;
-  }
+  static const Color _selectedPill = Color(0xFF14606F);
 
   @override
   void initState() {
     super.initState();
-
-    for (var city in City.getSelectedCities()) {
-      if (!cities.contains(city)) {
-        cities.add(city);
-      }
-    }
-
-    currentDate = DateFormat('EEEE, d MMMM').format(DateTime.now());
-
     fetchWeatherData();
   }
 
-  // Mengambil data cuaca
+  @override
+  void dispose() {
+    _sheetProgress.dispose();
+    super.dispose();
+  }
+
+  // Mengambil data cuaca kota yang dipilih
   Future<void> fetchWeatherData() async {
     setState(() {
       loading = true;
       errorMessage = '';
     });
 
+    final city = selectedCity;
+
     try {
-      final responses = await Future.wait([
-        _service.getCurrent(selectedCity),
-        _service.getForecast(selectedCity),
+      final results = await Future.wait<Map<String, dynamic>?>([
+        _service.getCurrent(city),
+        _service.getForecast(city),
+        _service.getAirQuality(city),
       ]);
 
-      final currentData = responses[0];
-      final forecastData = responses[1];
+      final weather = WeatherData.fromJson(results[0]!, results[1]!, results[2]);
 
-      final mainData = currentData['main'] ?? {};
-      final windData = currentData['wind'] ?? {};
-      final weatherData = currentData['weather'] as List? ?? [];
+      // Abaikan jika pengguna sudah pindah ke kota lain
+      if (!mounted || !identical(city, selectedCity)) return;
 
-      if (weatherData.isEmpty) {
-        throw const WeatherException('Data cuaca tidak ditemukan.');
-      }
-
-      final List forecastDataList = forecastData['list'] as List? ?? [];
-
-      // Selisih zona waktu kota (detik) agar pengelompokan hari sesuai
-      // waktu setempat, bukan UTC.
-      final cityData = forecastData['city'];
-      final int tzOffset = cityData is Map ? toInt(cityData['timezone']) : 0;
-
-      // Mengelompokkan forecast per tanggal setempat
-      final Map<String, Map<String, dynamic>> dailyForecast = {};
-      final Map<String, int> bestDistance = {};
-      final Map<String, double> dailyMax = {};
-      final Map<String, double> dailyMin = {};
-
-      for (var item in forecastDataList) {
-        if (item is! Map) continue;
-
-        final dt = item['dt'];
-        if (dt is! num) continue;
-
-        final local = DateTime.fromMillisecondsSinceEpoch(
-          (dt.toInt() + tzOffset) * 1000,
-          isUtc: true,
-        );
-
-        final date = DateFormat('yyyy-MM-dd').format(local);
-
-        // Suhu tertinggi dan terendah dari seluruh data hari tersebut
-        final itemMain = item['main'] ?? {};
-        final slotMax = toDouble(itemMain['temp_max']);
-        final slotMin = toDouble(itemMain['temp_min']);
-
-        dailyMax[date] = dailyMax.containsKey(date)
-            ? math.max(dailyMax[date]!, slotMax)
-            : slotMax;
-
-        dailyMin[date] = dailyMin.containsKey(date)
-            ? math.min(dailyMin[date]!, slotMin)
-            : slotMin;
-
-        // Data yang ditampilkan: yang paling dekat dengan pukul 12 siang
-        final distance = (local.hour - 12).abs();
-
-        if (!bestDistance.containsKey(date) || distance < bestDistance[date]!) {
-          bestDistance[date] = distance;
-          dailyForecast[date] = Map<String, dynamic>.from(item);
-        }
-      }
-
-      final List<Map<String, dynamic>> newForecast =
-          dailyForecast.entries.map((entry) {
-        final item = entry.value;
-
-        final itemMain = item['main'] ?? {};
-        final itemWind = item['wind'] ?? {};
-        final itemWeather = item['weather'] as List? ?? [];
-
-        final weather = itemWeather.isNotEmpty ? itemWeather[0] : {};
-
-        return {
-          'date': entry.key,
-          'temp': toDouble(itemMain['temp']),
-          'temp_max': dailyMax[entry.key] ?? toDouble(itemMain['temp_max']),
-          'temp_min': dailyMin[entry.key] ?? toDouble(itemMain['temp_min']),
-          'humidity': toInt(itemMain['humidity']),
-          'wind_speed': toDouble(itemWind['speed']) * 3.6,
-          'icon': weather['icon']?.toString() ?? '01d',
-          'description':
-              weather['description']?.toString() ?? 'Tidak diketahui',
-        };
-      }).toList();
-
-      if (!mounted) return;
-
-      final currentTemp = toDouble(mainData['temp']);
-
-      // Suhu tertinggi hari ini diambil dari prakiraan hari ini
-      final todayMax = dailyMax.isNotEmpty
-          ? dailyMax[dailyForecast.keys.first]!
-          : toDouble(mainData['temp_max']);
-
-      // Zona waktu kota dari data cuaca saat ini
-      final tzValue = currentData['timezone'];
-      final int? cityOffset = tzValue is num ? tzValue.toInt() : null;
+      _sheetProgress.value = 0;
 
       setState(() {
-        timezoneOffset = cityOffset;
-
-        // Tanggal mengikuti kota, bukan perangkat
-        if (cityOffset != null) {
-          currentDate = DateFormat('EEEE, d MMMM').format(
-            DateTime.now().toUtc().add(Duration(seconds: cityOffset)),
-          );
-        }
-
-        temperature = currentTemp;
-        maxTemp = math.max(todayMax, currentTemp);
-        humidity = toInt(mainData['humidity']);
-
-        windSpeed = toDouble(windData['speed']) * 3.6;
-
-        description = weatherData[0]['description']?.toString() ?? '';
-
-        weatherIcon = weatherData[0]['icon']?.toString() ?? '01d';
-
-        forecastList = newForecast;
-
+        data = weather;
+        selectedHourly = 0;
+        selectedDaily = 0;
         loading = false;
         errorMessage = '';
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !identical(city, selectedCity)) return;
 
       setState(() {
         loading = false;
@@ -221,30 +96,25 @@ class _HomeState extends State<Home> {
     }
   }
 
-  // Kembali ke menu pilih kota
-  void backToCityMenu() {
-    if (Navigator.canPop(context)) {
-      Navigator.pop(context);
-    } else {
-      Navigator.pushReplacement(
-        context,
-        appRoute(const Welcome()),
-      );
+  // Membuka daftar kota lain; kota yang diketuk menjadi kota yang tampil
+  Future<void> openCities() async {
+    final picked = await Navigator.push<City>(
+      context,
+      riseRoute<City>(CitiesPage(current: selectedCity)),
+    );
+
+    if (picked == null || !mounted) return;
+
+    if (!identical(picked, selectedCity)) {
+      setState(() {
+        selectedCity = picked;
+      });
+
+      fetchWeatherData();
     }
   }
 
-  // Nama kota di dropdown. Jika ada dua kota dengan nama sama
-  // (misalnya Paris di Prancis dan di Texas), negaranya ikut ditampilkan.
-  String cityLabel(City city) {
-    final sameName = cities
-            .where((c) => c.city.toLowerCase() == city.city.toLowerCase())
-            .length >
-        1;
-
-    return sameName ? '${city.city}, ${city.subtitle}' : city.city;
-  }
-
-  // Mencari kota di seluruh dunia
+  // Mencari kota di seluruh dunia lalu menampilkannya
   Future<void> searchCity() async {
     final picked = await showCitySearch(context);
 
@@ -254,607 +124,1064 @@ class _HomeState extends State<Home> {
     city.isSelected = true;
 
     setState(() {
-      if (!cities.contains(city)) {
-        cities.add(city);
-      }
-
       selectedCity = city;
     });
 
     fetchWeatherData();
   }
 
-  // Widget icon cuaca
-  Widget weatherIconWidget(String icon, {double size = 65}) {
-    return Image.network(
-      'https://openweathermap.org/img/wn/${icon}@2x.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) {
-        return Icon(
-          Icons.cloud_outlined,
-          size: size * .7,
-          color: Colors.white,
+  // Kembali ke kota bawaan
+  void goToDefaultCity() {
+    if (identical(selectedCity, City.defaultCity)) return;
+
+    setState(() {
+      selectedCity = City.defaultCity;
+    });
+
+    fetchWeatherData();
+  }
+
+  // Titik prakiraan yang sedang dipilih (menentukan isi bagian atas)
+  ForecastPoint _activePoint(WeatherData d) {
+    if (tab == 1 && d.daily.isNotEmpty) {
+      return d.daily[math.min(selectedDaily, d.daily.length - 1)];
+    }
+
+    return d.hourly[math.min(selectedHourly, d.hourly.length - 1)];
+  }
+
+  String _hiLo(WeatherData d) {
+    if (tab == 1 && d.daily.isNotEmpty) {
+      final point = _activePoint(d);
+
+      final max = (point.tempMax ?? point.temp).round();
+      final min = (point.tempMin ?? point.temp).round();
+
+      return '${point.label} $max°/$min°';
+    }
+
+    return '${d.dayLabel} ${d.maxTemp.round()}°/${d.minTemp.round()}°';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data;
+    final active = d == null ? null : _activePoint(d);
+    final icon = active?.icon ?? '01d';
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: AnimatedContainer(
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.easeInOut,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: skyColors(icon),
+            ),
+          ),
+          child: Stack(
+            children: [
+              // Efek cuaca (hujan, petir, bintang, dan lainnya) di seluruh layar
+              Positioned.fill(child: WeatherEffect(icon: icon)),
+
+              SafeArea(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  child: loading
+                      ? const Center(
+                          key: ValueKey('loading'),
+                          child: CircularProgressIndicator(color: Colors.white),
+                        )
+                      : (errorMessage.isNotEmpty || d == null || active == null)
+                          ? _errorView()
+                          : KeyedSubtree(
+                              key: ValueKey(
+                                'content-${selectedCity.city}-${selectedCity.lat}',
+                              ),
+                              child: _content(d, active),
+                            ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      key: const ValueKey('error'),
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, color: Colors.white, size: 56),
+            const SizedBox(height: 16),
+            Text(
+              errorMessage.isEmpty ? 'Data cuaca tidak tersedia.' : errorMessage,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            const SizedBox(height: 20),
+            Pressable(
+              onTap: fetchWeatherData,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: const Text(
+                  'Coba Lagi',
+                  style: TextStyle(
+                    color: Color(0xFF1F7F95),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: searchCity,
+              child: const Text(
+                'Cari kota lain',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+            if (!identical(selectedCity, City.defaultCity))
+              TextButton(
+                onPressed: goToDefaultCity,
+                child: Text(
+                  'Kembali ke ${City.defaultCity.city}',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Isi utama: bagian atas, ikon besar, panel bawah, dan menu bawah
+  // ---------------------------------------------------------------------
+  Widget _content(WeatherData d, ForecastPoint active) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+
+        return Stack(
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _header(d, active),
+            ),
+
+            // Ikon cuaca besar, memudar saat panel ditarik naik
+            Positioned(
+              top: height * 0.30,
+              left: 0,
+              right: 0,
+              height: height * 0.25,
+              child: AnimatedBuilder(
+                animation: _sheetProgress,
+                builder: (context, child) {
+                  final progress = _sheetProgress.value;
+
+                  return Opacity(
+                    opacity: 1 - progress,
+                    child: Transform.scale(
+                      scale: 1 - 0.25 * progress,
+                      child: child,
+                    ),
+                  );
+                },
+                child: Center(
+                  child: Floating(
+                    distance: 8,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 450),
+                      child: WeatherIcon3D(
+                        key: ValueKey(active.icon),
+                        icon: active.icon,
+                        size: height * 0.25,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            _sheet(d),
+
+            Positioned(left: 0, right: 0, bottom: 0, child: _bottomBar()),
+
+            // Tombol muat ulang
+            Positioned(
+              top: 4,
+              right: 6,
+              child: IconButton(
+                tooltip: 'Muat ulang',
+                icon: const Icon(Icons.refresh, color: Colors.white),
+                onPressed: fetchWeatherData,
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
-  // Widget detail cuaca
-  Widget metricCard(
-    String title,
-    String value,
-    String unit,
-    IconData icon, {
-    int index = 0,
-  }) {
-    return Expanded(
-      child: FadeSlideIn(
-          index: index + 4,
-          offset: const Offset(0, 0.3),
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              vertical: 18,
-              horizontal: 8,
-            ),
-            margin: const EdgeInsets.only(right: 9),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.blue.withOpacity(.07),
-                  blurRadius: 15,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  icon,
-                  color: const Color(0xff6595E8),
-                  size: 27,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
+  static const List<Shadow> _textShadow = [
+    Shadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 2)),
+  ];
+
+  Widget _header(WeatherData d, ForecastPoint active) {
+    return AnimatedBuilder(
+      animation: _sheetProgress,
+      builder: (context, _) {
+        final progress = _sheetProgress.value;
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Column(
+            children: [
+              FadeSlideIn(
+                child: Text(
+                  selectedCity.city,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.grey,
-                    fontSize: 11,
+                    color: Colors.white,
+                    fontSize: 34,
+                    fontWeight: FontWeight.bold,
+                    shadows: _textShadow,
                   ),
                 ),
-                const SizedBox(height: 7),
-                FittedBox(
-                  child: CountUp(
-                    value: double.tryParse(value) ?? 0,
-                    builder: (context, current) {
-                      return Text(
-                        '${current.round()}$unit',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xff263B59),
+              ),
+
+              const SizedBox(height: 4),
+
+              // Jam real time menurut zona waktu kota
+              FadeSlideIn(
+                index: 1,
+                child: CityClock(
+                  timezoneOffset: d.timezoneOffset,
+                  fontSize: 15,
+                  inline: true,
+                ),
+              ),
+
+              const SizedBox(height: 6),
+
+              SizedBox(
+                height: 150,
+                child: Stack(
+                  alignment: Alignment.topCenter,
+                  children: [
+                    // Tampilan besar (saat panel tertutup)
+                    Opacity(
+                      opacity: 1 - progress,
+                      child: Transform.translate(
+                        offset: Offset(0, -24 * progress),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FadeSlideIn(
+                              index: 2,
+                              child: CountUp(
+                                key: ValueKey('temp-${active.label}-${active.icon}'),
+                                value: active.temp,
+                                builder: (context, current) {
+                                  return Text(
+                                    '${current.round()}°C',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 72,
+                                      fontWeight: FontWeight.w300,
+                                      height: 1.1,
+                                      shadows: _textShadow,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            FadeSlideIn(
+                              index: 3,
+                              child: Text(
+                                capitalize(active.description),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w500,
+                                  shadows: _textShadow,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _hiLo(d),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    ),
+
+                    // Tampilan ringkas (saat panel ditarik penuh)
+                    Opacity(
+                      opacity: progress,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '${active.temp.round()}°C  |  ${capitalize(active.description)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                            shadows: _textShadow,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          )),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  // Widget forecast yang bisa ditekan
-  Widget forecastCard(Map<String, dynamic> item, int index) {
-    DateTime date = DateTime.parse(item['date']);
+  // ---------------------------------------------------------------------
+  // Panel bawah (bisa ditarik): prakiraan, kualitas udara, detail, matahari
+  // ---------------------------------------------------------------------
+  Widget _sheet(WeatherData d) {
+    // Positioned.fill memberi ukuran penuh pada panel, supaya bagian lain
+    // di Stack tidak ikut menyusut
+    return Positioned.fill(
+      child: NotificationListener<DraggableScrollableNotification>(
+      onNotification: (notification) {
+        final range = notification.maxExtent - notification.minExtent;
 
-    String day = DateFormat('EEE').format(date);
+        _sheetProgress.value = range <= 0
+            ? 0
+            : _clamp01((notification.extent - notification.minExtent) / range);
 
-    return FadeSlideIn(
-      index: index + 5,
-      offset: const Offset(0.35, 0),
-      child: Pressable(
-        onTap: () {
-          Navigator.push(
-            context,
-            riseRoute(
-              DetailPage(
-                forecastList: forecastList,
-                selectedId: index,
-                location: location,
+        return false;
+      },
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.45,
+        minChildSize: 0.45,
+        maxChildSize: 0.88,
+        snap: true,
+        builder: (context, controller) {
+          return Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withOpacity(0.22),
+                  Colors.white.withOpacity(0.10),
+                ],
+              ),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(32)),
+              border: Border.all(color: Colors.white.withOpacity(0.35)),
+            ),
+            child: SingleChildScrollView(
+              controller: controller,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.6),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _tabButton('Hourly Forecast', 0),
+                      _tabButton('Weekly Forecast', 1),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 150,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: _pillList(
+                        key: ValueKey('pills-$tab'),
+                        points: tab == 0 ? d.hourly : d.daily,
+                        selected: tab == 0 ? selectedHourly : selectedDaily,
+                        onSelect: (index) {
+                          setState(() {
+                            if (tab == 0) {
+                              selectedHourly = index;
+                            } else {
+                              selectedDaily = index;
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  if (d.aqi != null) ...[
+                    const SizedBox(height: 18),
+                    _airQualityCard(d),
+                  ],
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Weather Details',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _detailsGrid(d),
+                  const SizedBox(height: 16),
+                  _sunCard(d),
+                ],
               ),
             ),
           );
         },
-        child: Container(
-          width: 90,
-          margin: const EdgeInsets.only(right: 12),
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.blue.withOpacity(.08),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${toDouble(item['temp']).round()}°',
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xff263B59),
-                ),
-              ),
-              weatherIconWidget(
-                item['icon'].toString(),
-                size: 55,
-              ),
-              Text(
-                day,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
+    ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xffF5F8FF),
+  Widget _tabButton(String label, int index) {
+    final isActive = tab == index;
 
-      appBar: AppBar(
-        backgroundColor: const Color(0xffF5F8FF),
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          tooltip: 'Kembali ke pilih kota',
-          icon: const Icon(
-            Icons.arrow_back,
-            color: Color(0xff6595E8),
-          ),
-          onPressed: backToCityMenu,
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Cari kota',
-            icon: const Icon(
-              Icons.search,
-              color: Color(0xff6595E8),
-            ),
-            onPressed: searchCity,
-          ),
-        ],
-        title: Row(
+    return Pressable(
+      haptic: false,
+      onTap: () {
+        if (tab != index) {
+          setState(() {
+            tab = index;
+          });
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.all(9),
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 200),
+              style: TextStyle(
+                color: isActive ? Colors.white : Colors.white60,
+                fontSize: 14,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+              ),
+              child: Text(label),
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+              height: 3,
+              width: isActive ? 44 : 0,
               decoration: BoxDecoration(
-                color: const Color(0xffE4EDFF),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: const Icon(
-                Icons.cloud,
-                color: Color(0xff6595E8),
-              ),
-            ),
-            const Spacer(),
-            const Icon(
-              Icons.location_on,
-              color: Color(0xff6595E8),
-              size: 20,
-            ),
-            const SizedBox(width: 5),
-            DropdownButtonHideUnderline(
-              child: DropdownButton<City>(
-                value:
-                    cities.contains(selectedCity) ? selectedCity : cities.first,
-                icon: const Icon(Icons.keyboard_arrow_down),
-                items: cities.map((city) {
-                  return DropdownMenuItem<City>(
-                    value: city,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 170),
-                      child: Text(
-                        cityLabel(city),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  if (value != null && value != selectedCity) {
-                    setState(() {
-                      selectedCity = value;
-                    });
-
-                    fetchWeatherData();
-                  }
-                },
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
           ],
         ),
       ),
-
-      // Tampilan loading, error, dan cuaca
-      body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 450),
-          child: loading
-              ? const Center(
-                  key: ValueKey('loading'),
-                  child: CircularProgressIndicator(
-                    color: Color(0xff6595E8),
-                  ),
-                )
-              : errorMessage.isNotEmpty
-                  ? Center(
-                      key: const ValueKey('error'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(25),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.cloud_off,
-                              size: 60,
-                              color: Colors.grey,
-                            ),
-                            const SizedBox(height: 15),
-                            Text(
-                              errorMessage,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 15),
-                            ElevatedButton(
-                              onPressed: fetchWeatherData,
-                              child: const Text('Coba Lagi'),
-                            ),
-                            TextButton(
-                              onPressed: searchCity,
-                              child: const Text('Cari kota lain'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      key: ValueKey(
-                        'content-${selectedCity.city}-${selectedCity.lat}-${selectedCity.lon}',
-                      ),
-                      onRefresh: fetchWeatherData,
-                      child: SingleChildScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(
-                          20,
-                          10,
-                          20,
-                          25,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Nama kota
-                            FadeSlideIn(
-                                index: 0,
-                                child: Text(
-                                  location,
-                                  style: const TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xff263B59),
-                                  ),
-                                )),
-
-                            const SizedBox(height: 5),
-
-                            FadeSlideIn(
-                                index: 1,
-                                child: Text(
-                                  currentDate,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.grey,
-                                  ),
-                                )),
-
-                            const SizedBox(height: 28),
-
-                            // Kartu cuaca utama
-                            FadeSlideIn(
-                                index: 3,
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(22),
-                                  clipBehavior: Clip.antiAlias,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: weatherGradient(weatherIcon),
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
-                                    borderRadius: BorderRadius.circular(27),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: const Color(0xff6595E8)
-                                            .withOpacity(.3),
-                                        blurRadius: 20,
-                                        offset: const Offset(0, 10),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Stack(
-                                    fit: StackFit.passthrough,
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      // Efek cuaca (hujan, petir, salju, dan lainnya)
-                                      // menutupi seluruh kartu sampai ke tepinya
-                                      Positioned(
-                                        left: -22,
-                                        top: -22,
-                                        right: -22,
-                                        bottom: -22,
-                                        child: WeatherEffect(icon: weatherIcon),
-                                      ),
-
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    const Text(
-                                                      'Current Weather',
-                                                      style: TextStyle(
-                                                        color: Colors.white70,
-                                                        fontSize: 14,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 8),
-                                                    Text(
-                                                      description.isNotEmpty
-                                                          ? description[0]
-                                                                  .toUpperCase() +
-                                                              description
-                                                                  .substring(1)
-                                                          : 'Unknown',
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 19,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              Floating(
-                                                child: weatherIconWidget(
-                                                  weatherIcon,
-                                                  size: 105,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              CountUp(
-                                                value: temperature,
-                                                builder: (context, current) {
-                                                  return Text(
-                                                    '${current.round()}°',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 76,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      height: 1,
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-
-                                              const Padding(
-                                                padding:
-                                                    EdgeInsets.only(top: 10),
-                                                child: Text(
-                                                  'C',
-                                                  style: TextStyle(
-                                                    color: Colors.white70,
-                                                    fontSize: 25,
-                                                  ),
-                                                ),
-                                              ),
-
-                                              // Jam real time kota yang dipilih
-                                              Expanded(
-                                                child: Align(
-                                                  alignment: Alignment.topRight,
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                            top: 12),
-                                                    child: FittedBox(
-                                                      fit: BoxFit.scaleDown,
-                                                      child: CityClock(
-                                                        timezoneOffset:
-                                                            timezoneOffset,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 10),
-                                          Text(
-                                            '${comfortText(temperature)} di $location',
-                                            style: const TextStyle(
-                                              color: Colors.white70,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                )),
-
-                            const SizedBox(height: 28),
-
-                            // Weather Details
-                            FadeSlideIn(
-                                index: 4,
-                                child: const Text(
-                                  'Weather Details',
-                                  style: TextStyle(
-                                    fontSize: 21,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xff263B59),
-                                  ),
-                                )),
-
-                            const SizedBox(height: 15),
-
-                            Row(
-                              children: [
-                                metricCard(
-                                  'Wind Speed',
-                                  windSpeed.round().toString(),
-                                  ' km/h',
-                                  Icons.air,
-                                  index: 0,
-                                ),
-                                metricCard(
-                                  'Humidity',
-                                  humidity.toString(),
-                                  '%',
-                                  Icons.water_drop_outlined,
-                                  index: 1,
-                                ),
-                                metricCard(
-                                  'Max Temp',
-                                  maxTemp.round().toString(),
-                                  '°C',
-                                  Icons.thermostat,
-                                  index: 2,
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 30),
-
-                            // Forecast
-                            FadeSlideIn(
-                                index: 7,
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text(
-                                      'Forecast',
-                                      style: TextStyle(
-                                        fontSize: 21,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xff263B59),
-                                      ),
-                                    ),
-                                    Text(
-                                      'Next 5 Days',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.blue.shade400,
-                                      ),
-                                    ),
-                                  ],
-                                )),
-
-                            const SizedBox(height: 15),
-
-                            SizedBox(
-                              height: 140,
-                              child: forecastList.isEmpty
-                                  ? const Center(
-                                      child: Text(
-                                        'Forecast tidak tersedia',
-                                      ),
-                                    )
-                                  : ListView.builder(
-                                      scrollDirection: Axis.horizontal,
-                                      itemCount: forecastList.length,
-                                      itemBuilder: (context, index) {
-                                        return forecastCard(
-                                          forecastList[index],
-                                          index,
-                                        );
-                                      },
-                                    ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            Center(
-                              child: Text(
-                                'APP SkyCast provided by OpenWeatherMap',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.grey.shade500,
-                                ),
-                              ),
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.verified,
-                                  size: 13,
-                                  color: Colors.grey.shade500,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'BALZEDD Dev',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey.shade500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    )),
     );
   }
+
+  // Deretan "pil" prakiraan yang bisa digeser ke samping
+  Widget _pillList({
+    required Key key,
+    required List<ForecastPoint> points,
+    required int selected,
+    required ValueChanged<int> onSelect,
+  }) {
+    return ListView.builder(
+      key: key,
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      itemCount: points.length,
+      itemBuilder: (context, index) {
+        final point = points[index];
+        final isSelected = index == selected;
+
+        return FadeSlideIn(
+          index: index,
+          offset: const Offset(0.3, 0),
+          child: Pressable(
+            onTap: () => onSelect(index),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+              width: 62,
+              margin: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? _selectedPill
+                    : Colors.white.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(34),
+                border: Border.all(color: Colors.white.withOpacity(0.35)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isSelected ? 0.25 : 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    point.label,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                  WeatherIcon3D(icon: point.icon, size: 34),
+                  SizedBox(
+                    height: 14,
+                    child: point.rainChance >= 10
+                        ? Text(
+                            '${point.rainChance}%',
+                            style: const TextStyle(
+                              color: Color(0xFF9ED8FF),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        : null,
+                  ),
+                  Text(
+                    '${point.temp.round()}°C',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  BoxDecoration _glass({double radius = 20}) {
+    return BoxDecoration(
+      color: Colors.white.withOpacity(0.14),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: Colors.white.withOpacity(0.30)),
+    );
+  }
+
+  Widget _airQualityCard(WeatherData d) {
+    final aqi = d.aqi ?? 1;
+
+    // Penanda bergeser mengikuti seberapa jauh panel ditarik
+    return AnimatedBuilder(
+      animation: _sheetProgress,
+      builder: (context, _) {
+        final position = (aqi - 0.5) / 5 * _clamp01(_sheetProgress.value * 1.6);
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: _glass(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.air, color: Colors.white, size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Air Quality',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                d.pm25 == null
+                    ? '$aqi - ${aqiLabel(aqi)}'
+                    : '$aqi - ${aqiLabel(aqi)}  (PM2.5 ${d.pm25!.toStringAsFixed(1)} µg/m³)',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+
+                  return SizedBox(
+                    height: 14,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 4,
+                          child: Container(
+                            height: 6,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(3),
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF4CD964),
+                                  Color(0xFFFFE14D),
+                                  Color(0xFFFF9F43),
+                                  Color(0xFFFF5E57),
+                                  Color(0xFF8E5CF6),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: position * width - 7,
+                          top: 0,
+                          child: Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.25),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _detailTile(
+    IconData icon,
+    String label,
+    String value, {
+    String? sub,
+  }) {
+    const valueStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 15,
+      fontWeight: FontWeight.w700,
+    );
+
+    return Expanded(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        decoration: _glass(radius: 18),
+        child: Column(
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+            ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value, style: valueStyle),
+            ),
+            SizedBox(
+              height: 14,
+              child: sub == null
+                  ? null
+                  : Text(
+                      sub,
+                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailsGrid(WeatherData d) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            _detailTile(
+              Icons.thermostat,
+              'Feels like',
+              '${d.feelsLike.round()}°C',
+            ),
+            _detailTile(
+              Icons.air,
+              '${windDirection(d.windDeg)} Wind',
+              windDescription(d.windMs),
+              sub: '${d.windKmh.round()} km/h',
+            ),
+            _detailTile(
+              Icons.water_drop_outlined,
+              'Humidity',
+              '${d.humidity}%',
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _detailTile(Icons.cloud_outlined, 'Cloudiness', '${d.clouds}%'),
+            _detailTile(Icons.speed, 'Air Pressure', '${d.pressure} hPa'),
+            _detailTile(
+              Icons.visibility_outlined,
+              'Visibility',
+              '${d.visibilityKm.toStringAsFixed(d.visibilityKm >= 10 ? 0 : 1)} km',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // Jam setempat dari waktu UTC (detik) dan selisih zona waktu
+  String _clockText(int unixSeconds, int offsetSeconds) {
+    final local = DateTime.fromMillisecondsSinceEpoch(
+      (unixSeconds + offsetSeconds) * 1000,
+      isUtc: true,
+    );
+
+    return DateFormat('HH:mm').format(local);
+  }
+
+  Widget _sunCard(WeatherData d) {
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch / 1000;
+    final span = (d.sunset - d.sunrise).toDouble();
+
+    // 0 saat matahari terbit, 1 saat terbenam; di luar itu berarti malam
+    final fraction = span <= 0 ? 0.0 : (nowSeconds - d.sunrise) / span;
+    final isNight = fraction < 0 || fraction > 1;
+
+    return Container(
+      width: double.infinity,
+      height: 140,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: _glass(),
+      child: Stack(
+        children: [
+          // Matahari bergerak mengikuti panel yang ditarik
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _sheetProgress,
+              builder: (context, _) {
+                final reveal = _clamp01((_sheetProgress.value - 0.4) / 0.6);
+
+                return CustomPaint(
+                  painter: _SunArcPainter(
+                    progress: _clamp01(fraction) * reveal,
+                    isNight: isNight,
+                  ),
+                );
+              },
+            ),
+          ),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Sunrise',
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                Text(
+                  _clockText(d.sunrise, d.timezoneOffset),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Text(
+                  'Sunset',
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                Text(
+                  _clockText(d.sunset, d.timezoneOffset),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Menu bawah melengkung dengan tombol + di tengah
+  // ---------------------------------------------------------------------
+  Widget _bottomBar() {
+    return SizedBox(
+      height: 92,
+      child: Stack(
+        children: [
+          Positioned.fill(child: CustomPaint(painter: _NavBarPainter())),
+
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 38,
+            bottom: 0,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: Pressable(
+                      onTap: goToDefaultCity,
+                      child: const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: Icon(
+                          Icons.my_location,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 120),
+                Expanded(
+                  child: Center(
+                    child: Pressable(
+                      onTap: openCities,
+                      child: const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: Icon(
+                          Icons.format_list_bulleted,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Pressable(
+                pressedScale: 0.9,
+                onTap: searchCity,
+                child: Container(
+                  width: 62,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.25),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    color: Color(0xFF1F7F95),
+                    size: 36,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Lengkung lintasan matahari dengan titik matahari di atasnya
+class _SunArcPainter extends CustomPainter {
+  final double progress;
+  final bool isNight;
+
+  _SunArcPainter({required this.progress, required this.isNight});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = math.min((size.width - 60) / 2, size.height - 44);
+    final center = Offset(size.width / 2, size.height - 30);
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withOpacity(0.28);
+
+    canvas.drawArc(rect, math.pi, math.pi, false, track);
+
+    // Garis cakrawala
+    canvas.drawLine(
+      Offset(center.dx - radius - 6, center.dy),
+      Offset(center.dx + radius + 6, center.dy),
+      Paint()
+        ..strokeWidth = 1
+        ..color = Colors.white.withOpacity(0.3),
+    );
+
+    if (progress > 0) {
+      canvas.drawArc(
+        rect,
+        math.pi,
+        math.pi * progress,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFFFFD34D),
+      );
+    }
+
+    final angle = math.pi + math.pi * progress;
+    final sun = Offset(
+      center.dx + math.cos(angle) * radius,
+      center.dy + math.sin(angle) * radius,
+    );
+
+    canvas.drawCircle(
+      sun,
+      15,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0x88FFE27A),
+            const Color(0x00FFE27A),
+          ],
+        ).createShader(Rect.fromCircle(center: sun, radius: 15)),
+    );
+
+    canvas.drawCircle(
+      sun,
+      6.5,
+      Paint()
+        ..color = isNight ? const Color(0xFFDDE6FF) : const Color(0xFFFFC93C),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SunArcPainter oldDelegate) {
+    return oldDelegate.progress != progress || oldDelegate.isNight != isNight;
+  }
+}
+
+// Bentuk menu bawah: batang dengan tonjolan bulat di tengah
+class _NavBarPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    const barTop = 26.0;
+
+    final bar = Path()
+      ..addRRect(
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(0, barTop, w, h - barTop),
+          topLeft: const Radius.circular(28),
+          topRight: const Radius.circular(28),
+        ),
+      );
+
+    final bump = Path()
+      ..addOval(Rect.fromCircle(center: Offset(w / 2, barTop + 4), radius: 46));
+
+    final shape = Path.combine(PathOperation.union, bar, bump);
+
+    canvas.drawShadow(shape, Colors.black.withOpacity(0.35), 10, false);
+
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF52C9EC), Color(0xFF2E9DC8)],
+        ).createShader(Offset.zero & size),
+    );
+
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withOpacity(0.4),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _NavBarPainter oldDelegate) => false;
 }

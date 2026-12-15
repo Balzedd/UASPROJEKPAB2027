@@ -103,14 +103,14 @@ class City {
         isSelected: false,
         city: 'Palembang',
         country: 'Indonesia',
-        isDefault: false,
+        isDefault: true,
         lat: -2.9761,
         lon: 104.7754),
     City(
-        isSelected: false,
+        isSelected: true,
         city: 'Jakarta',
         country: 'Indonesia',
-        isDefault: true,
+        isDefault: false,
         lat: -6.1754,
         lon: 106.8272),
     City(
@@ -156,21 +156,21 @@ class City {
         lat: -8.6705,
         lon: 115.2126),
     City(
-        isSelected: false,
+        isSelected: true,
         city: 'Singapore',
         country: 'Singapore',
         isDefault: false,
         lat: 1.2899,
         lon: 103.8519),
     City(
-        isSelected: false,
+        isSelected: true,
         city: 'London',
         country: 'United Kingdom',
         isDefault: false,
         lat: 51.5073,
         lon: -0.1276),
     City(
-        isSelected: false,
+        isSelected: true,
         city: 'Tokyo',
         country: 'Japan',
         isDefault: false,
@@ -272,6 +272,14 @@ class City {
   // Kota bawaan (tampil pertama di beranda)
   static City get defaultCity =>
       citiesList.firstWhere((city) => city.isDefault);
+
+  // Kota tersimpan: kota bawaan, lalu kota yang dipilih atau dicari pengguna
+  static List<City> get savedCities {
+    return [
+      defaultCity,
+      ...citiesList.where((city) => city.isSelected && !city.isDefault),
+    ];
+  }
 
   // Kota yang dipilih pengguna
   static List<City> getSelectedCities() {

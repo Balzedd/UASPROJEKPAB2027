@@ -37,6 +37,31 @@ class WeatherService {
     return _asMap(data);
   }
 
+  /// Kualitas udara untuk [city]. Datanya pelengkap, jadi jika gagal
+  /// (tidak ada koneksi, API tidak mengizinkan, dan sebagainya) hasilnya
+  /// null dan beranda tetap tampil tanpa kartu kualitas udara.
+  Future<Map<String, dynamic>?> getAirQuality(City city) async {
+    final lat = city.lat;
+    final lon = city.lon;
+
+    if (lat == null || lon == null) return null;
+
+    try {
+      final data = await _getJson(
+        Uri.https(_host, '/data/2.5/air_pollution', {
+          'lat': lat.toString(),
+          'lon': lon.toString(),
+          'appid': Config.apiKey,
+        }),
+        city.city,
+      );
+
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Mencari kota di seluruh dunia berdasarkan nama (Geocoding API).
   Future<List<City>> searchCities(String query) async {
     final text = query.trim();

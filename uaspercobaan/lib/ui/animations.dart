@@ -4,7 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+// ---------------------------------------------------------------------------
+// Perpindahan antar layar
+// ---------------------------------------------------------------------------
 
+/// Perpindahan layar biasa: layar baru meluncur masuk dari kanan sambil
+/// memudar, dan layar di bawahnya bergeser sedikit ke kiri (efek paralaks).
 Route<T> appRoute<T>(Widget page) {
   return PageRouteBuilder<T>(
     transitionDuration: const Duration(milliseconds: 450),

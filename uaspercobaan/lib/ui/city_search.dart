@@ -13,6 +13,7 @@ Future<City?> showCitySearch(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    backgroundColor: const Color(0xFF247F98),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -28,7 +29,6 @@ class _CitySearchSheet extends StatefulWidget {
 }
 
 class _CitySearchSheetState extends State<_CitySearchSheet> {
-  static const Color _blue = Color(0xff6595E8);
 
   final WeatherService _service = WeatherService();
   final TextEditingController _controller = TextEditingController();
@@ -120,7 +120,7 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.black12,
+                color: Colors.white38,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -131,6 +131,8 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
                 controller: _controller,
                 autofocus: true,
                 textInputAction: TextInputAction.search,
+                style: const TextStyle(color: Colors.white),
+                cursorColor: Colors.white,
                 onChanged: _onChanged,
                 onSubmitted: (value) {
                   _debounce?.cancel();
@@ -143,9 +145,10 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
                 },
                 decoration: InputDecoration(
                   hintText: 'Cari kota di seluruh dunia',
-                  prefixIcon: const Icon(Icons.search, color: _blue),
+                  hintStyle: const TextStyle(color: Colors.white60),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white70),
                   filled: true,
-                  fillColor: const Color(0xffF5F8FF),
+                  fillColor: Colors.white.withOpacity(0.16),
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -155,7 +158,12 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
               ),
             ),
 
-            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (_loading)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: Colors.white,
+                backgroundColor: Colors.white24,
+              ),
 
             Expanded(
               child: _results.isEmpty
@@ -166,7 +174,7 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
                           _message,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            color: Colors.black54,
+                            color: Colors.white70,
                             fontSize: 14,
                           ),
                         ),
@@ -175,17 +183,23 @@ class _CitySearchSheetState extends State<_CitySearchSheet> {
                   : ListView.separated(
                       itemCount: _results.length,
                       separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
+                          const Divider(height: 1, color: Colors.white24),
                       itemBuilder: (context, index) {
                         final city = _results[index];
 
                         return ListTile(
                           leading: const Icon(
                             Icons.location_city,
-                            color: _blue,
+                            color: Colors.white,
                           ),
-                          title: Text(city.city),
-                          subtitle: Text(city.subtitle),
+                          title: Text(
+                            city.city,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          subtitle: Text(
+                            city.subtitle,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
                           onTap: () => Navigator.pop(context, city),
                         );
                       },
