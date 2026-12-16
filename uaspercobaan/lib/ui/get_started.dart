@@ -98,7 +98,7 @@ class GetStarted extends StatelessWidget {
                         child: Pressable(
                           pressedScale: 0.93,
                           onTap: () {
-                            Navigator.pushReplacement(
+                            Navigator.push(
                               context,
                               appRoute(const Home()),
                             );

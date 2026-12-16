@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:projekuas_skycast/ui/animations.dart';
 import 'package:projekuas_skycast/ui/cities_page.dart';
 import 'package:projekuas_skycast/ui/city_clock.dart';
 import 'package:projekuas_skycast/ui/city_search.dart';
+import 'package:projekuas_skycast/ui/get_started.dart';
 import 'package:projekuas_skycast/ui/weather_effect.dart';
 import 'package:projekuas_skycast/ui/weather_icon.dart';
 import 'package:projekuas_skycast/weather_service.dart';
@@ -70,7 +72,8 @@ class _HomeState extends State<Home> {
         _service.getAirQuality(city),
       ]);
 
-      final weather = WeatherData.fromJson(results[0]!, results[1]!, results[2]);
+      final weather =
+          WeatherData.fromJson(results[0]!, results[1]!, results[2]);
 
       // Abaikan jika pengguna sudah pindah ke kota lain
       if (!mounted || !identical(city, selectedCity)) return;
@@ -131,6 +134,18 @@ class _HomeState extends State<Home> {
   }
 
   // Kembali ke kota bawaan
+  // Kembali ke halaman awal (Get started)
+  void backToStart() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        appRoute(const GetStarted()),
+      );
+    }
+  }
+
   void goToDefaultCity() {
     if (identical(selectedCity, City.defaultCity)) return;
 
@@ -182,14 +197,13 @@ class _HomeState extends State<Home> {
               colors: skyColors(icon),
             ),
           ),
-          child: Stack(
-            children: [
-              // Efek cuaca (hujan, petir, bintang, dan lainnya) di seluruh layar
-              Positioned.fill(child: WeatherEffect(icon: icon)),
+              child: Stack(
+                children: [
+                  Positioned.fill(child: WeatherEffect(icon: icon)),    
 
-              SafeArea(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 450),
+                  SafeArea(                                             
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 450),
                   child: loading
                       ? const Center(
                           key: ValueKey('loading'),
@@ -203,10 +217,25 @@ class _HomeState extends State<Home> {
                               ),
                               child: _content(d, active),
                             ),
-                ),
+
+                    ),
+                  ),                                                  
+
+                  SafeArea(
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6, top: 4),
+                        child: IconButton(
+                          tooltip: 'Kembali ke halaman awal',
+                          icon: const Icon(Icons.arrow_back, color: Colors.white),
+                          onPressed: backToStart,
+                        ),
+                      ),
+                    ),
+                  ),                                                     // sampai di sini (baris 235)
+                ],                                                       // baris 236
               ),
-            ],
-          ),
         ),
       ),
     );
@@ -223,7 +252,9 @@ class _HomeState extends State<Home> {
             const Icon(Icons.cloud_off, color: Colors.white, size: 56),
             const SizedBox(height: 16),
             Text(
-              errorMessage.isEmpty ? 'Data cuaca tidak tersedia.' : errorMessage,
+              errorMessage.isEmpty
+                  ? 'Data cuaca tidak tersedia.'
+                  : errorMessage,
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
@@ -397,7 +428,8 @@ class _HomeState extends State<Home> {
                             FadeSlideIn(
                               index: 2,
                               child: CountUp(
-                                key: ValueKey('temp-${active.label}-${active.icon}'),
+                                key: ValueKey(
+                                    'temp-${active.label}-${active.icon}'),
                                 value: active.temp,
                                 builder: (context, current) {
                                   return Text(
@@ -472,104 +504,105 @@ class _HomeState extends State<Home> {
     // di Stack tidak ikut menyusut
     return Positioned.fill(
       child: NotificationListener<DraggableScrollableNotification>(
-      onNotification: (notification) {
-        final range = notification.maxExtent - notification.minExtent;
+        onNotification: (notification) {
+          final range = notification.maxExtent - notification.minExtent;
 
-        _sheetProgress.value = range <= 0
-            ? 0
-            : _clamp01((notification.extent - notification.minExtent) / range);
+          _sheetProgress.value = range <= 0
+              ? 0
+              : _clamp01(
+                  (notification.extent - notification.minExtent) / range);
 
-        return false;
-      },
-      child: DraggableScrollableSheet(
-        initialChildSize: 0.45,
-        minChildSize: 0.45,
-        maxChildSize: 0.88,
-        snap: true,
-        builder: (context, controller) {
-          return Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withOpacity(0.22),
-                  Colors.white.withOpacity(0.10),
-                ],
-              ),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(32)),
-              border: Border.all(color: Colors.white.withOpacity(0.35)),
-            ),
-            child: SingleChildScrollView(
-              controller: controller,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.6),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _tabButton('Hourly Forecast', 0),
-                      _tabButton('Weekly Forecast', 1),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 150,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 300),
-                      child: _pillList(
-                        key: ValueKey('pills-$tab'),
-                        points: tab == 0 ? d.hourly : d.daily,
-                        selected: tab == 0 ? selectedHourly : selectedDaily,
-                        onSelect: (index) {
-                          setState(() {
-                            if (tab == 0) {
-                              selectedHourly = index;
-                            } else {
-                              selectedDaily = index;
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                  ),
-                  if (d.aqi != null) ...[
-                    const SizedBox(height: 18),
-                    _airQualityCard(d),
-                  ],
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Weather Details',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _detailsGrid(d),
-                  const SizedBox(height: 16),
-                  _sunCard(d),
-                ],
-              ),
-            ),
-          );
+          return false;
         },
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.45,
+          minChildSize: 0.45,
+          maxChildSize: 0.88,
+          snap: true,
+          builder: (context, controller) {
+            return Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withOpacity(0.22),
+                    Colors.white.withOpacity(0.10),
+                  ],
+                ),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(32)),
+                border: Border.all(color: Colors.white.withOpacity(0.35)),
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.6),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _tabButton('Hourly Forecast', 0),
+                        _tabButton('Weekly Forecast', 1),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 150,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: _pillList(
+                          key: ValueKey('pills-$tab'),
+                          points: tab == 0 ? d.hourly : d.daily,
+                          selected: tab == 0 ? selectedHourly : selectedDaily,
+                          onSelect: (index) {
+                            setState(() {
+                              if (tab == 0) {
+                                selectedHourly = index;
+                              } else {
+                                selectedDaily = index;
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                    if (d.aqi != null) ...[
+                      const SizedBox(height: 18),
+                      _airQualityCard(d),
+                    ],
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Weather Details',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _detailsGrid(d),
+                    const SizedBox(height: 16),
+                    _sunCard(d),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
-    ),
     );
   }
 
@@ -643,9 +676,8 @@ class _HomeState extends State<Home> {
               margin: const EdgeInsets.only(right: 10),
               padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? _selectedPill
-                    : Colors.white.withOpacity(0.14),
+                color:
+                    isSelected ? _selectedPill : Colors.white.withOpacity(0.14),
                 borderRadius: BorderRadius.circular(34),
                 border: Border.all(color: Colors.white.withOpacity(0.35)),
                 boxShadow: [
@@ -838,7 +870,8 @@ class _HomeState extends State<Home> {
                   ? null
                   : Text(
                       sub,
-                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
             ),
           ],
@@ -982,6 +1015,17 @@ class _HomeState extends State<Home> {
       height: 92,
       child: Stack(
         children: [
+          // Kaca: isi di belakang menu dibuat buram, lalu dilapisi warna tipis
+          Positioned.fill(
+            child: ClipPath(
+              clipper: const _NavBarClipper(),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+
           Positioned.fill(child: CustomPaint(painter: _NavBarPainter())),
 
           Positioned(
@@ -1026,6 +1070,7 @@ class _HomeState extends State<Home> {
             ),
           ),
 
+          // Tombol + dari kaca bening
           Align(
             alignment: Alignment.topCenter,
             child: Padding(
@@ -1037,20 +1082,41 @@ class _HomeState extends State<Home> {
                   width: 62,
                   height: 62,
                   decoration: BoxDecoration(
-                    color: Colors.white,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.25),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
+                        color: Colors.black.withOpacity(0.18),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
-                  child: const Icon(
-                    Icons.add,
-                    color: Color(0xFF1F7F95),
-                    size: 36,
+                  child: ClipOval(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withOpacity(0.92),
+                              Colors.white.withOpacity(0.60),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withOpacity(0.9),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.add,
+                          color: Color(0xFF1F7F95),
+                          size: 36,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1059,8 +1125,9 @@ class _HomeState extends State<Home> {
         ],
       ),
     );
-  }
+  } 
 }
+    
 
 // Lengkung lintasan matahari dengan titik matahari di atasnya
 class _SunArcPainter extends CustomPainter {
@@ -1139,46 +1206,93 @@ class _SunArcPainter extends CustomPainter {
 }
 
 // Bentuk menu bawah: batang dengan tonjolan bulat di tengah
+Path _navBarPath(Size size) {
+  final w = size.width;
+  final h = size.height;
+
+  const barTop = 26.0;
+
+  final bar = Path()
+    ..addRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(0, barTop, w, h - barTop),
+        topLeft: const Radius.circular(28),
+        topRight: const Radius.circular(28),
+      ),
+    );
+
+  final bump = Path()
+    ..addOval(Rect.fromCircle(center: Offset(w / 2, barTop + 4), radius: 46));
+
+  return Path.combine(PathOperation.union, bar, bump);
+}
+
+// Memotong lapisan buram agar mengikuti bentuk menu
+class _NavBarClipper extends CustomClipper<Path> {
+  const _NavBarClipper();
+
+  @override
+  Path getClip(Size size) => _navBarPath(size);
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+// Warna kaca: tembus pandang, ada kilau di bagian atas dan tepi yang bercahaya
 class _NavBarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+    final shape = _navBarPath(size);
+    final bounds = Offset.zero & size;
 
-    const barTop = 26.0;
-
-    final bar = Path()
-      ..addRRect(
-        RRect.fromRectAndCorners(
-          Rect.fromLTWH(0, barTop, w, h - barTop),
-          topLeft: const Radius.circular(28),
-          topRight: const Radius.circular(28),
-        ),
-      );
-
-    final bump = Path()
-      ..addOval(Rect.fromCircle(center: Offset(w / 2, barTop + 4), radius: 46));
-
-    final shape = Path.combine(PathOperation.union, bar, bump);
-
-    canvas.drawShadow(shape, Colors.black.withOpacity(0.35), 10, false);
-
+    // Isi kaca
     canvas.drawPath(
       shape,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF52C9EC), Color(0xFF2E9DC8)],
-        ).createShader(Offset.zero & size),
+          colors: [
+            Colors.white.withOpacity(0.30),
+            const Color(0xFF52C9EC).withOpacity(0.22),
+          ],
+        ).createShader(bounds),
     );
+
+    // Kilau di separuh bagian atas
+    canvas.save();
+    canvas.clipPath(shape);
+
+    final gloss = Rect.fromLTWH(0, 0, size.width, size.height * 0.5);
+
+    canvas.drawRect(
+      gloss,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withOpacity(0.30),
+            Colors.white.withOpacity(0.0),
+          ],
+        ).createShader(gloss),
+    );
+
+    canvas.restore();
 
     canvas.drawPath(
       shape,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = Colors.white.withOpacity(0.4),
+        ..strokeWidth = 1.5
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withOpacity(0.85),
+            Colors.white.withOpacity(0.20),
+          ],
+        ).createShader(bounds),
     );
   }
 
