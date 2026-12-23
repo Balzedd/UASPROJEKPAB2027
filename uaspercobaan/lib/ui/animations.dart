@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/physics.dart';
 
 // ---------------------------------------------------------------------------
 // Perpindahan antar layar
@@ -322,5 +323,57 @@ class CountUp extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (context, current, child) => builder(context, current),
     );
+  }
+}
+// ---------------------------------------------------------------------------
+// Scroll pelan
+// ---------------------------------------------------------------------------
+
+/// Membuat scroll lebih lambat dan halus.
+///
+/// [dragFactor] mengatur seberapa jauh isi bergerak mengikuti jari
+/// (1 = normal, 0.5 = setengahnya). [flingFactor] mengatur seberapa jauh
+/// isi meluncur setelah jari dilepas (1 = normal, 0.5 = laju awal setengahnya).
+/// Makin kecil angkanya, makin pelan.
+class SlowScrollPhysics extends ClampingScrollPhysics {
+  final double dragFactor;
+  final double flingFactor;
+
+  const SlowScrollPhysics({
+    ScrollPhysics? parent,
+    this.dragFactor = 0.6,
+    this.flingFactor = 0.5,
+  }) : super(parent: parent);
+
+  @override
+  SlowScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return SlowScrollPhysics(
+      parent: buildParent(ancestor),
+      dragFactor: dragFactor,
+      flingFactor: flingFactor,
+    );
+  }
+
+  @override
+  double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
+    return super.applyPhysicsToUserOffset(position, offset) * dragFactor;
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    return super.createBallisticSimulation(position, velocity * flingFactor);
+  }
+}
+
+/// Memasang [SlowScrollPhysics] ke seluruh daftar di aplikasi sekaligus.
+class SlowScrollBehavior extends MaterialScrollBehavior {
+  const SlowScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const SlowScrollPhysics();
   }
 }

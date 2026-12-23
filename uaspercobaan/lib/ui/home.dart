@@ -15,6 +15,7 @@ import 'package:projekuas_skycast/ui/get_started.dart';
 import 'package:projekuas_skycast/ui/weather_effect.dart';
 import 'package:projekuas_skycast/ui/weather_icon.dart';
 import 'package:projekuas_skycast/weather_service.dart';
+import 'package:projekuas_skycast/models/city_storage.dart';
 
 double _clamp01(double value) => math.max(0.0, math.min(1.0, value));
 
@@ -125,6 +126,8 @@ class _HomeState extends State<Home> {
 
     final city = City.register(picked);
     city.isSelected = true;
+        CityStorage.save();          // <- tambahkan
+
 
     setState(() {
       selectedCity = city;

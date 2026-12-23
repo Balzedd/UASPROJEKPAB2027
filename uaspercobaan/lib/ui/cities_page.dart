@@ -6,6 +6,7 @@ import 'package:projekuas_skycast/ui/animations.dart';
 import 'package:projekuas_skycast/ui/city_search.dart';
 import 'package:projekuas_skycast/ui/weather_icon.dart';
 import 'package:projekuas_skycast/weather_service.dart';
+import 'package:projekuas_skycast/models/city_storage.dart';
 
 // Ringkasan cuaca satu kota untuk kartu di daftar
 class _Brief {
@@ -16,7 +17,6 @@ class _Brief {
   const _Brief(this.temp, this.description, this.icon);
 }
 
-/// Daftar kota tersimpan beserta cuacanya. Mengetuk sebuah kota
 /// mengembalikannya ke beranda (lewat Navigator.pop).
 class CitiesPage extends StatefulWidget {
   /// Kota yang sedang tampil di beranda (diberi tanda pin).
@@ -77,7 +77,6 @@ class _CitiesPageState extends State<CitiesPage> {
     }
   }
 
-  // Mencari kota di seluruh dunia lalu menyimpannya ke daftar
   Future<void> _searchCity() async {
     final picked = await showCitySearch(context);
 
@@ -85,6 +84,7 @@ class _CitiesPageState extends State<CitiesPage> {
 
     final city = City.register(picked);
     city.isSelected = true;
+    CityStorage.save(); 
 
     setState(() {});
 
@@ -213,6 +213,7 @@ class _CitiesPageState extends State<CitiesPage> {
           _briefs.remove(city);
           _failed.remove(city);
         });
+         CityStorage.save();   
       },
       child: tile,
     );
