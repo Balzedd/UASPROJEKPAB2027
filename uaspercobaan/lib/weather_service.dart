@@ -61,6 +61,48 @@ class WeatherService {
       return null;
     }
   }
+   
+  Future<City> cityFromCoordinates(double lat, double lon) async {
+    try {
+      final data = await _getJson(
+        Uri.https(_host, '/geo/1.0/reverse', {
+          'lat': lat.toString(),
+          'lon': lon.toString(),
+          'limit': '1',
+          'appid': Config.apiKey,
+        }),
+        'lokasi',
+      );
+
+      if (data is List && data.isNotEmpty && data[0] is Map) {
+        final item = data[0] as Map;
+        final name = item['name']?.toString() ?? '';
+
+        if (name.isNotEmpty) {
+          return City(
+            isSelected: false,
+            city: name,
+            country: item['country']?.toString() ?? '',
+            isDefault: false,
+            state: item['state']?.toString(),
+            lat: lat,
+            lon: lon,
+          );
+        }
+      }
+    } catch (_) {
+      // Pakai nama cadangan di bawah
+    }
+
+    return City(
+      isSelected: false,
+      city: 'Lokasi saya',
+      country: '',
+      isDefault: false,
+      lat: lat,
+      lon: lon,
+    );
+  }
 
   /// Mencari kota di seluruh dunia berdasarkan nama (Geocoding API).
   Future<List<City>> searchCities(String query) async {

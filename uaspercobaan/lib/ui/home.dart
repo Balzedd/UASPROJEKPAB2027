@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:projekuas_skycast/location_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -42,6 +43,8 @@ class _HomeState extends State<Home> {
   int tab = 0;
   int selectedHourly = 0;
   int selectedDaily = 0;
+  bool usingGps = false;
+  bool locating = false;
 
   static const Color _selectedPill = Color(0xFF14606F);
 
@@ -131,6 +134,7 @@ class _HomeState extends State<Home> {
 
     setState(() {
       selectedCity = city;
+      
     });
 
     fetchWeatherData();
@@ -154,9 +158,60 @@ class _HomeState extends State<Home> {
 
     setState(() {
       selectedCity = City.defaultCity;
+      usingGps = false;
     });
 
     fetchWeatherData();
+  }
+    // Pesan singkat di bagian bawah layar
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+      ),
+    );
+  }
+
+  // Cuaca di lokasi HP sekarang (GPS)
+  Future<void> goToMyLocation() async {
+    if (locating) return;
+
+    setState(() {
+      locating = true;
+    });
+
+    try {
+      final position = await LocationService.currentPosition();
+
+      final city = await _service.cityFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        selectedCity = city;
+        usingGps = true;
+        locating = false;
+      });
+
+      fetchWeatherData();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        locating = false;
+      });
+
+      _showMessage(
+        e is WeatherException
+            ? e.message
+            : 'Gagal mengambil lokasi. Coba lagi.',
+      );
+    }
   }
 
   // Titik prakiraan yang sedang dipilih (menentukan isi bagian atas)
@@ -1041,15 +1096,31 @@ class _HomeState extends State<Home> {
                 Expanded(
                   child: Center(
                     child: Pressable(
-                      onTap: goToDefaultCity,
-                      child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.my_location,
-                          color: Colors.white,
-                          size: 26,
-                        ),
+                                          child: Pressable(
+                      onTap: goToMyLocation,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: locating
+                            ? const SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: Padding(
+                                  padding: EdgeInsets.all(3),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            : Icon(
+                                usingGps
+                                    ? Icons.my_location
+                                    : Icons.location_searching,
+                                color: Colors.white,
+                                size: 26,
+                              ),
                       ),
+                    ),
                     ),
                   ),
                 ),
